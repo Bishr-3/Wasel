@@ -319,6 +319,32 @@ serve(async (req: Request) => {
         user_agent: req.headers.get("user-agent")
       });
 
+    // 12b. Notify admins/supervisors about the new order
+    try {
+      const supabaseUrl = Deno.env.get("SUPABASE_URL")!;
+      const notifyPayload = {
+        topic: 'admins',
+        title: '🆕 طلب جديد وصل',
+        body: `طلب جديد #${order.order_number || order.id} بانتظار المراجعة`,
+        data: {
+          event: 'new_order_created',
+          order_id: String(order.id),
+          payment_method: payment_provider,
+        },
+      };
+
+      await fetch(`${supabaseUrl}/functions/v1/send-notification`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${supabaseServiceKey}`,
+        },
+        body: JSON.stringify(notifyPayload),
+      });
+    } catch (notifyError) {
+      console.warn("Admin notification warning:", notifyError);
+    }
+
     // 13. Prepare response
     const response = {
       success: true,

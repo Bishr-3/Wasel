@@ -300,19 +300,30 @@ async function createInAppNotifications(publicUserIds, content, order) {
   const uniqueIds = toUniqueStrings(publicUserIds);
   if (!uniqueIds.length) return;
 
-  // notifications.user_id references public.users(id). Targets can be either users.id
-  // or auth/admin ids, so we resolve both id and auth_id to public.users.id.
-  const { data: existingUsers, error: usersError } = await supabase
-    .from('users')
-    .select('id, auth_id')
-    .or(`id.in.(${uniqueIds.join(',')}),auth_id.in.(${uniqueIds.join(',')})`);
+  // Resolve IDs from both users and admin_users tables so supervisors
+  // who only exist in admin_users still receive in-app notifications.
+  const [{ data: existingUsers, error: usersError }, { data: adminUsers, error: adminError }] = await Promise.all([
+    supabase
+      .from('users')
+      .select('id, auth_id')
+      .or(`id.in.(${uniqueIds.join(',')}),auth_id.in.(${uniqueIds.join(',')})`),
+    supabase
+      .from('admin_users')
+      .select('id')
+      .in('id', uniqueIds),
+  ]);
 
   if (usersError) {
     console.warn('createInAppNotifications users resolution warning:', usersError);
-    return;
+  }
+  if (adminError) {
+    console.warn('createInAppNotifications admin resolution warning:', adminError);
   }
 
-  const existingPublicIds = toUniqueStrings((existingUsers || []).map((row) => row.id));
+  const existingPublicIds = toUniqueStrings([
+    ...((existingUsers || []).map((row) => row.id)),
+    ...((adminUsers || []).map((row) => row.id)),
+  ]);
   if (!existingPublicIds.length) return;
 
   const now = new Date().toISOString();

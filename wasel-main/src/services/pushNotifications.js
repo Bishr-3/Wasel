@@ -56,10 +56,24 @@ const resolvePublicUserId = async (authUserId) => {
 
   if (error) {
     console.warn('resolvePublicUserId warning:', error);
+  }
+
+  if (data?.id) return data.id;
+
+  // Fallback: check admin_users table for supervisors/admins who may not
+  // have a row in the public users table.
+  const { data: adminData, error: adminError } = await supabase
+    .from('admin_users')
+    .select('id')
+    .eq('id', authUserId)
+    .maybeSingle();
+
+  if (adminError) {
+    console.warn('resolvePublicUserId admin fallback warning:', adminError);
     return null;
   }
 
-  return data?.id || null;
+  return adminData?.id || null;
 };
 
 const setupWebNotifications = async () => {
