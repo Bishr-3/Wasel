@@ -313,6 +313,7 @@ Deno.serve(async (req) => {
     }
 
     let tokens: string[] = [];
+    let inAppInsertSuccess = false;
 
     if (userId) {
       const { data: device } = await supabase
@@ -350,7 +351,7 @@ Deno.serve(async (req) => {
           .from('admin_users')
           .select('id, role, is_active')
           .in('role', ['admin', 'super_admin', 'supervisor', 'operator', 'support'])
-          .neq('is_active', false),
+          .or('is_active.eq.true,is_active.is.null'),
         supabase
           .from('users')
           .select('id, auth_id, role')
@@ -362,9 +363,13 @@ Deno.serve(async (req) => {
         ...((usersAdmins || []).map((row: any) => row?.auth_id || row?.id)),
       ]);
 
-      // Also create server-side in-app notifications for admins
+      // Create server-side in-app notifications for admins.
+      // Include IDs from both `users` and `admin_users` tables so that
+      // supervisors who only exist in admin_users still receive in-app
+      // notifications.
       const adminPublicIds = toUniqueStrings([
         ...((usersAdmins || []).map((row: any) => row?.id)),
+        ...((adminUsers || []).map((row: any) => row?.id)),
       ]);
       if (adminPublicIds.length > 0) {
         const now = new Date().toISOString();
@@ -379,9 +384,12 @@ Deno.serve(async (req) => {
           link: orderLink,
           created_at: now,
         }));
-        await supabase.from('notifications').insert(notifRows).then(({ error: inAppErr }) => {
-          if (inAppErr) console.warn('Server in-app notification insert warning:', inAppErr.message);
-        });
+        const { error: inAppErr } = await supabase.from('notifications').insert(notifRows);
+        if (inAppErr) {
+          console.warn('Server in-app notification insert warning:', inAppErr.message);
+        } else {
+          inAppInsertSuccess = true;
+        }
       }
 
       if (staffAuthIds.length > 0) {
@@ -400,8 +408,17 @@ Deno.serve(async (req) => {
     tokens = Array.from(new Set(tokens));
 
     if (tokens.length === 0) {
+      // In-app notifications may have been created above (for admins topic).
+      // Return success when in-app delivery was confirmed.
       return new Response(
-        JSON.stringify({ success: false, message: 'No devices found' }),
+        JSON.stringify({
+          success: inAppInsertSuccess,
+          message: 'No FCM devices found',
+          in_app_delivered: inAppInsertSuccess,
+          sent: 0,
+          failed: 0,
+          total: 0,
+        }),
         { headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
       );
     }

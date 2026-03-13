@@ -337,6 +337,33 @@ serve(async (req: Request) => {
       change_reason: 'Secure order created via API'
     });
 
+    // 12b. Notify admins/supervisors about the new order
+    try {
+      const supabaseUrl = Deno.env.get("SUPABASE_URL")!;
+      const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
+      const notifyPayload = {
+        topic: 'admins',
+        title: '🆕 طلب جديد وصل',
+        body: `طلب جديد #${orderResult.order_number || orderResult.id} بانتظار المراجعة`,
+        data: {
+          event: 'new_order_created',
+          order_id: String(orderResult.id),
+          payment_method: payment_provider,
+        },
+      };
+
+      await fetch(`${supabaseUrl}/functions/v1/send-notification`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${serviceKey}`,
+        },
+        body: JSON.stringify(notifyPayload),
+      });
+    } catch (notifyError) {
+      console.warn("Admin notification warning:", notifyError);
+    }
+
     return new Response(
       JSON.stringify(response),
       { status: 200, headers: { ...corsHeaders, "Content-Type": "application/json" } }
