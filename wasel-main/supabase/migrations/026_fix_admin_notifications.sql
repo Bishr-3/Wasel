@@ -64,12 +64,10 @@ BEGIN
   SELECT
     au.id, v_title, v_message, 'new_order', false, v_link, now()
   FROM public.admin_users au
+  LEFT JOIN public.users u ON u.id = au.id
   WHERE lower(COALESCE(au.role, '')) IN ('admin', 'super_admin', 'support', 'operator', 'supervisor')
     AND COALESCE(au.is_active, true) = true
-    AND au.id NOT IN (
-      SELECT u.id FROM public.users u
-      WHERE lower(COALESCE(u.role, '')) IN ('admin', 'super_admin', 'support', 'operator', 'supervisor')
-    );
+    AND u.id IS NULL;
 
   RETURN NEW;
 END;

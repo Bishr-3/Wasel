@@ -313,6 +313,7 @@ Deno.serve(async (req) => {
     }
 
     let tokens: string[] = [];
+    let inAppInsertSuccess = false;
 
     if (userId) {
       const { data: device } = await supabase
@@ -383,9 +384,12 @@ Deno.serve(async (req) => {
           link: orderLink,
           created_at: now,
         }));
-        await supabase.from('notifications').insert(notifRows).then(({ error: inAppErr }) => {
-          if (inAppErr) console.warn('Server in-app notification insert warning:', inAppErr.message);
-        });
+        const { error: inAppErr } = await supabase.from('notifications').insert(notifRows);
+        if (inAppErr) {
+          console.warn('Server in-app notification insert warning:', inAppErr.message);
+        } else {
+          inAppInsertSuccess = true;
+        }
       }
 
       if (staffAuthIds.length > 0) {
@@ -405,14 +409,12 @@ Deno.serve(async (req) => {
 
     if (tokens.length === 0) {
       // In-app notifications may have been created above (for admins topic).
-      // Return success: true when topic is admins/staff since in-app delivery
-      // still works even without FCM device tokens.
-      const inAppDelivered = (topic === 'admins' || topic === 'staff');
+      // Return success when in-app delivery was confirmed.
       return new Response(
         JSON.stringify({
-          success: inAppDelivered,
+          success: inAppInsertSuccess,
           message: 'No FCM devices found',
-          in_app_delivered: inAppDelivered,
+          in_app_delivered: inAppInsertSuccess,
           sent: 0,
           failed: 0,
           total: 0,
